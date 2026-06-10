@@ -135,12 +135,19 @@ http.createServer((req, res) => {
             files.forEach(file => {
                 const videoTitle = file.replace('.mp4', '');
                 videoListHTML += `
-                    <a href="/player?category=${encodeURIComponent(categoryName)}&name=${encodeURIComponent(file)}" class="video-card-link">
-                        <div class="video-card" data-title="${videoTitle.toLowerCase()}">
-                            <div style="font-size: 3.5rem; margin-bottom: 10px;">🎬</div>
-                            <h3>${videoTitle}</h3>
-                        </div>
-                    </a>
+                    <div class="movie-item" data-title="${videoTitle.toLowerCase()}">
+                        <a href="/player?category=${encodeURIComponent(categoryName)}&name=${encodeURIComponent(file)}" class="video-card-link">
+                            <div class="video-card">
+                                <div style="font-size: 3.5rem; margin-bottom: 10px;">🎬</div>
+                                <h3>${videoTitle}</h3>
+                            </div>
+                        </a>
+                        <form class="delete-form" action="/delete" method="POST" onsubmit="return confirm('Excluir este filme?');">
+                            <input type="hidden" name="category" value="${categoryName}">
+                            <input type="hidden" name="name" value="${file}">
+                            <button type="submit" class="delete-btn">🗑️</button>
+                        </form>
+                    </div>
                 `;
             });
         }
@@ -165,11 +172,15 @@ http.createServer((req, res) => {
                     .back-link:hover { color: #fff; }
                     
                     .container { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; }
-                    .video-card { background: #181818; padding: 25px 20px; border-radius: 8px; width: 220px; border: 1px solid #282828; transition: 0.3s; text-align: center; }
+                    .movie-item { position: relative; width: 220px; }
+                    .video-card { background: #181818; padding: 25px 20px 60px; border-radius: 8px; width: 100%; min-height: 180px; border: 1px solid #282828; transition: 0.3s; text-align: center; box-sizing: border-box; }
                     .video-card:hover { transform: scale(1.05); border-color: #E50914; }
                     .video-card h3 { margin: 10px 0; font-size: 1.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
                     
-                    .video-card-link { text-decoration: none; color: inherit; }
+                    .video-card-link { text-decoration: none; color: inherit; display: block; }
+                    .delete-form { position: absolute; right: 10px; bottom: 10px; margin: 0; }
+                    .delete-btn { background: #333; color: #fff; border: 1px solid #555; padding: 7px 12px; border-radius: 4px; font-size: 0.82rem; cursor: pointer; width: auto; margin: 0; }
+                    .delete-btn:hover { background: #b81d24; border-color: #b81d24; }
                     .no-results { color: #aaa; font-style: italic; display: none; text-align: center; margin-top: 40px; font-size: 1.2rem; }
                 </style>
             </head>
@@ -544,6 +555,50 @@ http.createServer((req, res) => {
             res.writeHead(200, { 'Content-Length': fileSize, 'Content-Type': 'video/mp4' });
             fs.createReadStream(videoPath).pipe(res);
         }
+        return;
+    }
+
+    // 6. EXCLUSÃO DE VÍDEO
+    if (pathname === '/delete' && req.method === 'POST') {
+        let body = '';
+
+        req.on('data', chunk => {
+            body += chunk.toString();
+        });
+
+        req.on('end', () => {
+            const params = new URLSearchParams(body);
+            const category = (params.get('category') || '').trim();
+            const videoName = (params.get('name') || '').trim();
+
+            const videoPath = path.join(VIDEOS_DIR, category, videoName);
+            const categoryPath = path.join(VIDEOS_DIR, category);
+
+            if (
+                !category ||
+                !videoName ||
+                !videoPath.startsWith(VIDEOS_DIR) ||
+                !categoryPath.startsWith(VIDEOS_DIR) ||
+                !fs.existsSync(videoPath)
+            ) {
+                res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+                return res.end('Arquivo não encontrado.');
+            }
+
+            fs.unlinkSync(videoPath);
+
+            try {
+                const remainingFiles = fs.readdirSync(categoryPath);
+                if (remainingFiles.length === 0) {
+                    fs.rmdirSync(categoryPath);
+                }
+            } catch (error) {
+                // Se a pasta não puder ser removida, seguimos normalmente.
+            }
+
+            res.writeHead(302, { Location: `/category?name=${encodeURIComponent(category)}` });
+            res.end();
+        });
         return;
     }
 
